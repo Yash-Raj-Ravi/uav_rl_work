@@ -1,0 +1,11 @@
+\section{Methodology}
+
+All three RL algorithms and two baselines interact with the identical Gymnasium environment (\texttt{UAVBatteryEnv}) and discrete action mapping:
+
+\begin{itemize}
+    \item \textbf{Fixed-Speed Baseline:} Constant action $a_t = 2$ ($15\,\text{m/s}$), representing a speed-prioritizing heuristic.
+    \item \textbf{Energy-Efficient Baseline:} Evaluates energy per unit distance $P(v)/v$ across all three available speeds and selects the minimizing speed ($10\,\text{m/s}$ at $18.0\,\text{J/m}$ under nominal power parameters).
+    \item \textbf{Tabular Q-Learning:} Discretizes the seven-dimensional $[0,1]^7$ observation space using non-uniform $[6, 5, 4, 3, 5, 5, 5]$ bins ($45{,}000$ discrete states) providing finer resolution in low-SoC ($0$--$0.30$) and near-cutoff voltage regimes, updates state-action values via $\epsilon$-greedy exploration with exponential $\epsilon$-decay, and persists custom bin edges alongside the Q-table.
+    \item \textbf{Deep Q-Network (DQN):} Uses Stable-Baselines3 \texttt{MlpPolicy} with a compact two-layer $[64, 64]$ ReLU network, experience replay buffer ($20{,}000$ transitions), and periodic target-network updates.
+    \item \textbf{Proximal Policy Optimization (PPO):} Uses Stable-Baselines3 \texttt{MlpPolicy} with a $[64, 64]$ Tanh actor-critic network, clipped surrogate objective ($\epsilon_{\text{clip}} = 0.2$), and Generalized Advantage Estimation ($\lambda = 0.95$).
+\end{itemize}

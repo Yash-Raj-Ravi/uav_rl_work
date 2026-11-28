@@ -1,0 +1,7 @@
+\section{Experimental Setup}
+
+All hyperparameters and physical parameters are centralized in YAML files under \texttt{configs/}. Training and evaluation use controlled scenario variation across initial SoC (including low-battery reserve regimes and healthy-SoC flights) and mission distance layouts (\texttt{short}, \texttt{random}, \texttt{long}) inside the $500\,\text{m} \times 500\,\text{m}$ arena, while preserving the original default $\text{SoC}_0 = 1.0$ benchmark separately. Physically infeasible initial-SoC/layout combinations are explicitly identified and reported rather than silently altered.
+
+Training uses three independent random seeds ($\{0, 1, 2\}$) with initial training budgets of $3{,}500$ episodes for Tabular Q-Learning and $80{,}000$ environment timesteps for DQN and PPO. After training, all RL checkpoints and both rule-based baselines are evaluated over $30$ common unseen evaluation seeds ($1000$--$1029$) generating identical scenario distributions.
+
+Performance is evaluated across multiple independent criteria rather than reward alone: mission completion rate (overall, feasible-only, low-SoC vs.\ high-SoC), failed mission count, total energy consumed (Wh), total flight duration (s), final battery SoC, peak battery temperature ($^\circ\text{C}$), mean episode return, and policy speed-selection behavior across SoC and distance ranges.

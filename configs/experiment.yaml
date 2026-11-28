@@ -1,0 +1,10 @@
+# Experiment & Evaluation Configuration
+
+experiment:
+  name: "uav_battery_rl_study"
+  training_seeds: [0, 1, 2]
+  evaluation_seeds_start: 1000
+  evaluation_seeds_count: 30
+  output_dir: "outputs"
+  save_trajectories: true
+  fixed_speed_baseline_action: 2 # 15 m/s

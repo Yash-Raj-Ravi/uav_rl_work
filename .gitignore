@@ -1,0 +1,70 @@
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Python cache & build artifacts
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+*.egg-info/
+.eggs/
+build/
+dist/
+
+# Testing & tooling caches
+.pytest_cache/
+.coverage
+htmlcov/
+.mypy_cache/
+.ruff_cache/
+
+# Environment variables
+.env
+
+# Generated experiment artifacts
+outputs/pilot/
+outputs/models/*
+!outputs/models/q_learning/
+outputs/models/q_learning/*
+!outputs/models/q_learning/.gitkeep
+!outputs/models/q_learning/q_learning_seed0.npz
+!outputs/models/q_learning/q_learning_seed1.npz
+!outputs/models/q_learning/q_learning_seed2.npz
+!outputs/models/dqn/
+outputs/models/dqn/*
+!outputs/models/dqn/.gitkeep
+!outputs/models/dqn/dqn_seed0.zip
+!outputs/models/dqn/dqn_seed1.zip
+!outputs/models/dqn/dqn_seed2.zip
+!outputs/models/ppo/
+outputs/models/ppo/*
+!outputs/models/ppo/.gitkeep
+!outputs/models/ppo/ppo_seed0.zip
+!outputs/models/ppo/ppo_seed1.zip
+!outputs/models/ppo/ppo_seed2.zip
+outputs/logs/*
+!outputs/logs/.gitkeep
+outputs/trajectories/*
+!outputs/trajectories/.gitkeep
+
+# Temporary & OS files
+*.tmp
+*.temp
+*.bak
+*.swp
+*~
+.DS_Store
+Thumbs.db
+
+# LaTeX auxiliary files
+report/*.aux
+report/*.bbl
+report/*.blg
+report/*.log
+report/*.out
+report/*.toc
+report/*.fls
+report/*.fdb_latexmk
+report/*.synctex.gz

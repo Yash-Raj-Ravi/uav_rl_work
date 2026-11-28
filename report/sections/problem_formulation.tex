@@ -1,0 +1,35 @@
+\section{Problem Formulation}
+
+\subsection{2D UAV Navigation and Power Model}
+The UAV operates within a bounded $500\,\text{m} \times 500\,\text{m}$ two-dimensional arena, starting at home $\mathbf{x}_{\text{home}} = (0, 0)$ with four randomly generated waypoints $\{\mathbf{w}_1, \mathbf{w}_2, \mathbf{w}_3, \mathbf{w}_4\}$ visited sequentially. Upon reaching $\mathbf{w}_4$, the active target switches automatically to $\mathbf{x}_{\text{home}}$. At each discrete timestep $\Delta t = 5\,\text{s}$, the UAV selects a speed $v \in \{5, 10, 15\}\,\text{m/s}$ and moves toward the active target by $\min(v \Delta t, \|\mathbf{x}_{\text{target}} - \mathbf{x}_t\|_2)$, stopping exactly at waypoints without overshoot.
+
+Instantaneous electrical power demand is modeled via a simplified speed-dependent propulsion equation:
+\begin{equation}
+P(v) = P_{\text{hover}} + k_v v^2, \qquad P_{\text{hover}} = 100\,\text{W}, \quad k_v = 0.8\,\text{W}/(\text{m/s})^2.
+\end{equation}
+Step energy consumption is $E_{\text{step}} = P(v)\Delta t / 3600\,\text{Wh}$, yielding $120\,\text{W}$, $180\,\text{W}$, and $280\,\text{W}$ at $5$, $10$, and $15\,\text{m/s}$, respectively.
+
+\subsection{Electro-Thermal 6S LiPo Battery Model}
+The battery is modeled as a $6$-cell ($6\text{S}$) LiPo pack with nominal capacity $Q_{\text{nom}} = 5\,\text{Ah}$, initial $\text{SoC}_0 = 1.0$, and ambient/initial temperature $25\,^\circ\text{C}$. Open Circuit Voltage is approximated as:
+\begin{equation}
+\text{OCV}(\text{SoC}) = 6 \left[ 3.3 + 0.9\,\text{SoC} - 0.3\exp(-20\,\text{SoC}) \right].
+\end{equation}
+Terminal voltage follows a first-order 1-RC Thevenin equivalent circuit ($R_0 = 0.03\,\Omega$, $R_1 = 0.015\,\Omega$, $C_1 = 2000\,\text{F}$):
+\begin{equation}
+V_{\text{terminal}} = \text{OCV}(\text{SoC}) - I R_0 - V_1, \qquad \frac{dV_1}{dt} = -\frac{V_1}{R_1 C_1} + \frac{I}{C_1}.
+\end{equation}
+Given requested power $P$, current $I$ and $V_{\text{terminal}}$ are solved simultaneously at the electrical sample via $R_0 I^2 - (\text{OCV} - V_1) I + P = 0$. Infeasible power demands (negative discriminant) raise an explicit exception rather than being silently clamped. Effective discharge rate and temperature-dependent capacity are governed by:
+\begin{equation}
+I_{\text{eff}} = I \left(\frac{I}{I_{\text{ref}}}\right)^{k - 1}, \qquad Q(T) = Q_{\text{nom}} \left[ 1 - \alpha \max(0, T_{\text{ref}} - T) \right],
+\end{equation}
+with $k = 1.15$, $I_{\text{ref}} = 5\,\text{A}$, $\alpha = 0.005\,^\circ\text{C}^{-1}$, and $T_{\text{ref}} = 20\,^\circ\text{C}$. State of Charge evolves by Coulomb counting:
+\begin{equation}
+\text{SoC}(t+1) = \text{SoC}(t) - \frac{I_{\text{eff}} \Delta t}{3600\,Q(T)}.
+\end{equation}
+Lumped thermal dynamics ($C_{\text{th}} = 300\,\text{J}/^\circ\text{C}$, $h = 2\,\text{W}/^\circ\text{C}$) and cumulative degradation stress evolve as:
+\begin{equation}
+C_{\text{th}} \frac{dT}{dt} = I^2 R_0 - h(T - T_{\text{amb}}), \qquad \text{Stress}(t+1) = \text{Stress}(t) + \left(\frac{I}{Q_{\text{nom}}}\right)^2 \Delta t.
+\end{equation}
+
+\subsection{Markov Decision Process and Reward Function}
+The control problem is formulated as a finite-horizon discounted MDP ($\gamma = 0.99$, max $200$ steps) with a seven-dimensional normalized observation vector $\mathbf{s}_t \in [0, 1]^7$ containing SoC, normalized terminal voltage, normalized temperature, normalized current speed, remaining waypoints ratio, normalized distance to active target, and normalized distance to home. The action space is $\mathcal{A} = \{0, 1, 2\}$ mapping to $\{5, 10, 15\}\,\text{m/s}$. The per-step reward combines target progress (computed relative to the step's active target before target switching), waypoint completion bonus, return-home landing bonus, energy consumption penalty, flight-time penalty, over-temperature penalty, and battery-depletion/failure penalty.

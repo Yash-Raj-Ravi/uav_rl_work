@@ -1,0 +1,44 @@
+# Advanced 6S LiPo Battery Model Configuration
+
+battery:
+  battery_type: "6S LiPo"
+  num_cells: 6
+  nominal_capacity_ah: 5.0
+  initial_soc: 1.0
+  min_soc: 0.0
+  cutoff_voltage_v: 18.0
+  ambient_temp_c: 25.0
+  initial_temp_c: 25.0
+  temp_min_norm_c: 0.0
+  temp_max_norm_c: 80.0
+  max_safe_temp_c: 60.0
+
+  # OCV model: OCV(SoC) = num_cells * [ocv_a + ocv_b * SoC - ocv_c * exp(-ocv_k * SoC)]
+  ocv_a: 3.3
+  ocv_b: 0.9
+  ocv_c: 0.3
+  ocv_k: 20.0
+
+  # Peukert effect: I_eff = I * (I / I_ref)^(k - 1)
+  peukert_exponent: 1.15
+  peukert_ref_current_a: 5.0
+
+  # 1-RC Thevenin equivalent circuit
+  r0_ohm: 0.03
+  r1_ohm: 0.015
+  c1_farad: 2000.0
+
+  # Thermal dynamics: C_th * dT/dt = I^2 * R0 - h * (T - T_amb)
+  thermal_capacitance_j_per_c: 300.0
+  thermal_conductance_w_per_c: 2.0
+
+  # Temperature-dependent capacity: Q(T) = Q_nom * [1 - alpha * max(0, T_ref - T)]
+  temp_capacity_alpha: 0.005
+  temp_capacity_ref_c: 20.0
+
+  # Independent feature switches
+  use_peukert: true
+  use_rc: true
+  use_thermal: true
+  use_temp_capacity: true
+  use_degradation: true

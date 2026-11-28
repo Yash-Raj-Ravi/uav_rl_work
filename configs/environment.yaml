@@ -1,0 +1,31 @@
+# 2D UAV Navigation Environment, Scenario Variation & Power Model Configuration
+
+environment:
+  arena_width_m: 500.0
+  arena_height_m: 500.0
+  home_x_m: 0.0
+  home_y_m: 0.0
+  num_waypoints: 4
+  waypoint_margin_m: 25.0
+  min_waypoint_separation_m: 50.0
+  waypoint_tolerance_m: 1.0
+  dt_seconds: 5.0
+  max_episode_steps: 200
+  action_speeds_mps:
+    0: 5.0
+    1: 10.0
+    2: 15.0
+
+scenario:
+  # "varied": samples initial SoC & waypoint layouts reproducibly from seed.
+  # "default": preserves original benchmark (initial_soc=1.0, uniform random layout).
+  mode: "varied"
+  initial_soc_min: 0.12
+  initial_soc_max: 1.00
+  low_soc_focus_prob: 0.45
+  low_soc_threshold: 0.25
+  layout_modes: ["short", "random", "long"]
+
+power_model:
+  p_hover_w: 100.0
+  k_v: 0.8

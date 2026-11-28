@@ -1,0 +1,18 @@
+# Reward Function Configuration
+# Balances mission completion, waypoint progress, energy efficiency, flight time,
+# battery depletion safety, and thermal safety.
+#
+# With energy_penalty_weight=1.5 and time_penalty_weight=0.05:
+# - High SoC favors 15 m/s (lower total energy+time cost per meter).
+# - Low/tight SoC requires slowing to 10 m/s (or 5 m/s) to avoid cutoff voltage (-50 penalty).
+
+reward:
+  discount_factor: 0.99
+  progress_weight: 10.0
+  waypoint_bonus: 10.0
+  goal_completion_bonus: 50.0
+  energy_penalty_weight: 1.5
+  time_penalty_weight: 0.05
+  battery_depletion_penalty: 50.0
+  temp_penalty_weight: 0.5
+  temp_threshold_c: 45.0

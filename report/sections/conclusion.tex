@@ -1,0 +1,15 @@
+\section{Conclusion and Future Work}
+
+This project establishes an end-to-end, reproducible simulation and RL framework for adaptive UAV speed control under realistic battery constraints. By integrating electro-thermal battery modeling, Gymnasium environment compliance, rule-based baselines, three RL algorithms, automated tests, and an interactive Streamlit dashboard, the system provides a cohesive academic testbed.
+
+\subsection{Limitations}
+\begin{enumerate}
+    \item \textbf{Simplified 2D Navigation:} Flight kinematics omit 3D altitude changes, wind disturbances, obstacle avoidance, and turning dynamics.
+    \item \textbf{Idealized Power Model:} $P(v) = P_{\text{hover}} + k_v v^2$ is a simplified simulation assumption rather than an experimentally calibrated aerodynamic rotorcraft model.
+    \item \textbf{Assumed Battery Parameters:} Equivalent-circuit, Peukert, and thermal parameters represent nominal 6S LiPo assumptions rather than laboratory-characterized cell measurements.
+    \item \textbf{No Real-World Flight Validation:} All evaluations are conducted purely in simulation without hardware-in-the-loop or flight-controller testing.
+    \item \textbf{Simplified Degradation Indicator:} The cumulative stress term $(I / Q_{\text{nom}})^2 \Delta t$ tracks electrical loading stress rather than physical SEI growth or permanent capacity fade.
+\end{enumerate}
+
+\subsection{Future Work}
+Future extensions include 3D wind-aware navigation, continuous thrust/speed control, randomized initial SoC and ambient temperature curricula, and hardware-calibrated battery characterization.
