@@ -20,31 +20,32 @@ jobs:
       url: https://uavrlwork-77j5ifuwujjfv7ou8wczcg.streamlit.app/
 
     steps:
-      - name: Check Streamlit app responds successfully
+      - name: Check Streamlit Community Cloud health endpoint
         shell: bash
         run: |
           set -euo pipefail
 
-          APP_URL="https://uavrlwork-77j5ifuwujjfv7ou8wczcg.streamlit.app/"
-          echo "Checking: ${APP_URL}"
+          HEALTH_URL="https://uavrlwork-77j5ifuwujjfv7ou8wczcg.streamlit.app/~/+/_stcore/health"
+          echo "Checking Streamlit health endpoint: ${HEALTH_URL}"
 
           for attempt in {1..6}; do
-            HTTP_STATUS="$(curl --silent --show-error --location \
-              --output /tmp/streamlit-response.html \
+            HTTP_STATUS="$(curl --silent --show-error \
+              --output /tmp/streamlit-health.txt \
               --write-out "%{http_code}" \
-              --max-time 30 \
-              "${APP_URL}" || true)"
+              --max-time 20 \
+              "${HEALTH_URL}" || true)"
+            RESPONSE_BODY="$(cat /tmp/streamlit-health.txt 2>/dev/null | tr -d '\r\n' || true)"
 
-            if [[ "${HTTP_STATUS}" == "200" ]]; then
-              echo "Streamlit app responded with HTTP 200."
+            if [[ "${HTTP_STATUS}" == "200" && "${RESPONSE_BODY,,}" == "ok" ]]; then
+              echo "Streamlit Community Cloud health endpoint returned HTTP 200 and 'ok'."
               exit 0
             fi
 
-            echo "Attempt ${attempt}/6 returned HTTP ${HTTP_STATUS:-no response}."
+            echo "Attempt ${attempt}/6: HTTP ${HTTP_STATUS:-no response}; body='${RESPONSE_BODY:0:120}'."
             if [[ "${attempt}" -lt 6 ]]; then
               sleep 10
             fi
           done
 
-          echo "::error::The Streamlit app did not return HTTP 200 after 6 attempts."
+          echo "::error::Streamlit health endpoint did not return HTTP 200 with body 'ok'."
           exit 1
