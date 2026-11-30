@@ -1,0 +1,674 @@
+\documentclass[a4paper,pagenumbers]{rlreport}
+
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{listings}
+\usepackage{microtype}
+\usepackage{url}
+\usepackage{enumitem}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{booktabs}
+\usepackage{caption}
+\usepackage{hyperref}
+\lstset{
+  basicstyle=\ttfamily\footnotesize,
+  numbers=left,
+  numberstyle=\tiny,
+  breaklines=true,
+  frame=single,
+  columns=fullflexible,
+  showstringspaces=false
+}
+
+\setlength{\emergencystretch}{2em}
+\setlength{\tabcolsep}{4pt}
+\renewcommand{\arraystretch}{1.12}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcommand{\SoC}{\mathrm{SoC}}
+\newcommand{\R}{\mathbb{R}}
+\newcommand{\Wh}{\,\mathrm{Wh}}
+\newcommand{\mps}{\,\mathrm{m/s}}
+\newcommand{\degC}{^{\circ}\mathrm{C}}
+\newcommand{\pval}[1]{\ensuremath{#1}}
+
+\hypersetup{
+  pdftitle={Reinforcement Learning-Based Adaptive Battery Management for Endurance Optimization in Autonomous UAVs},
+  pdfauthor={Yash Raj Ravi, Deva Manikanta, Ujjwal Sharma, Nikita Saini, Laxmi Maheshwari},
+  pdfsubject={Reinforcement learning, UAV battery management, simulated mission control}
+}
+
+\title{Reinforcement Learning-Based Adaptive Battery Management for Endurance Optimization in Autonomous UAVs}
+\author{Yash Raj Ravi \and Deva Manikanta \and Ujjwal Sharma \and Nikita Saini \and Laxmi Maheshwari}
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Battery-powered unmanned aerial vehicles (UAVs) must complete assigned missions while operating within finite energy, voltage, and thermal limits. A fixed-speed controller cannot adapt its decisions to changing battery condition and mission progress. This work studies reinforcement-learning-based flight-speed selection in a two-dimensional waypoint simulation coupled to an electro-thermal battery model. The agent observes seven normalized quantities describing state of charge (SoC), terminal voltage, temperature, current speed, remaining waypoints, and distances to the active target and home. It selects one of three discrete speeds: 5, 10, or 15 m/s. The battery model includes nonlinear open-circuit voltage, a first-order RC equivalent circuit, Peukert correction, temperature-dependent capacity, lumped thermal dynamics, and a cumulative degradation-stress indicator. Tabular Q-learning, a deep Q-network (DQN), and proximal policy optimization (PPO) are trained and evaluated against fixed-speed and energy-efficient analytical baselines. Each learning algorithm is trained with three seeds and evaluated on 30 common scenarios; one physically infeasible scenario is retained and reported separately. On the 29 feasible scenarios, Q-learning completed all 87 evaluated missions across its three checkpoints. Its mean successful-mission energy use and duration were 9.621 Wh and 137.64 s, respectively, compared with 9.112 Wh and 182.24 s for the energy-efficient baseline. Paired tests indicate a reward and duration advantage over that baseline, together with higher energy use. The results therefore indicate a faster energy--time trade-off in this simulated setting, not universal energy savings or validated real-world flight performance.
+\end{abstract}
+
+\begin{keywords}
+Reinforcement Learning, Autonomous UAVs, Battery Management, Energy Optimization, Q-Learning, Deep Q-Networks, PPO
+\end{keywords}
+
+% ---------------------------------------------------------------------
+\section{Introduction}
+\label{sec:introduction}
+
+\subsection{Motivation and Problem Context}
+Unmanned aerial vehicles (UAVs) are used in aerial inspection, environmental monitoring, precision agriculture, emergency response, and surveillance because they can access locations that may be difficult or costly to reach using ground-based systems. Multirotor UAVs are particularly convenient for missions requiring vertical take-off, hovering, and operation in confined spaces. Their flexibility, however, comes with an endurance limitation: propulsion and onboard electronics rely on a finite electrical energy store. Battery capacity therefore constrains flight duration, operating radius, payload, and the energy reserve available for returning to a safe location.
+
+Battery management is not only a matter of tracking a single percentage. The state of charge (SoC) estimates remaining charge, while terminal voltage and discharge current describe the electrical operating point. Internal resistance produces voltage sag and heat under load. Temperature can influence usable capacity and the operating margin of a cell. Battery reliability is particularly important in drone systems because energy-storage faults and degradation can affect both flight safety and mission completion \cite{zhao2025uavbattery}. Reviews of battery-management methods distinguish model-based approaches, such as equivalent-circuit models, from data-driven estimation and hybrid approaches \cite{lucaferri2023bms}. These observations motivate evaluating a UAV controller together with a battery model rather than treating battery energy as an unconstrained scalar resource.
+
+Flight speed introduces a direct trade-off. A higher speed reduces the time needed to cover a fixed distance, but the power required by the simplified propulsion model in this project rises quadratically with speed. Conversely, a lower speed reduces instantaneous power but can lengthen the mission and accumulate more time penalty. A controller that always selects the same speed cannot respond to changing SoC, voltage, temperature, or the distance remaining to a waypoint and the home location. An energy-optimal speed chosen from a static power-per-distance calculation is useful as a benchmark, but it also does not adapt its action to a battery state that changes during flight.
+
+The problem addressed here is deliberately narrower than full autonomous navigation. The UAV follows a predetermined sequence of four waypoints in a two-dimensional arena and returns directly to its home location after the last waypoint. The controller does not learn obstacle avoidance or route planning. Instead, it chooses the speed used during each simulation step. This isolates the speed-management decision and allows policies to be compared under the same route, power model, battery model, reward function, and evaluation scenarios.
+
+\subsection{Reinforcement Learning for Sequential Speed Selection}
+Reinforcement learning (RL) provides a framework for sequential decision-making in which an agent observes the current environment state, selects an action, receives a reward, and observes the next state. The objective is to maximize expected cumulative reward rather than optimize each decision independently \cite{sutton2018rl}. This formulation is relevant because a speed choice affects not only the immediate energy demand but also the next battery state, the time remaining, and the distance to the current target and home.
+
+The project compares three algorithms with different representations of the policy. Tabular Q-learning estimates action values for discretized states using temporal-difference updates \cite{watkins1992ql}. DQN uses neural-network function approximation and replay-based value learning to represent action values in a larger observation space \cite{mnih2015dqn}. PPO is an on-policy actor--critic method that optimizes a clipped policy objective to constrain the size of policy updates \cite{schulman2017ppo}. These approaches provide a useful comparison between a tabular value method, a deep value method, and a stochastic policy-gradient method.
+
+RL has been applied to UAV energy and control problems. Wang and Xing describe an RL framework for UAV energy-consumption optimization in which learned control decisions are used to improve energy economy while accounting for mission objectives and operating conditions \cite{wang2024uavenergy}. A broader survey by Chen et al. classifies RL applications in UAV systems and discusses challenges such as state representation, dynamic operating conditions, reward design, and generalization \cite{chen2026uavsurvey}. These studies support the relevance of learning-based decision-making for UAV systems, while also emphasizing that the effectiveness of a method depends on the chosen problem formulation and evaluation conditions.
+
+\subsection{Battery Modelling and Related Work}
+Battery-management research commonly uses electrical models to relate current, voltage, and SoC. Equivalent-circuit models approximate electrochemical behaviour through an open-circuit voltage source, ohmic resistance, and one or more polarization branches. Thermal models add a heat-generation and heat-dissipation representation. Lucaferri et al. review model-based and data-driven methods used in battery-management systems, including state estimation and equivalent-circuit representations \cite{lucaferri2023bms}. Zhao et al. focus on battery-system reliability in drone applications and discuss modelling, estimation, fault diagnosis, and battery-management technologies \cite{zhao2025uavbattery}. The present project uses a simplified 1-RC Thevenin model with a lumped thermal state. It is intended as a simulation model for comparing controllers, not as a cell-calibrated digital twin.
+
+The RL algorithms considered here have established foundations. Watkins and Dayan formalize Q-learning as an incremental method for estimating optimal action values in controlled Markovian domains \cite{watkins1992ql}. Mnih et al. demonstrate deep Q-learning with a neural network for high-dimensional control tasks \cite{mnih2015dqn}. Schulman et al. introduce PPO, which alternates environment sampling and multiple minibatch optimization epochs using a clipped surrogate objective \cite{schulman2017ppo}. This project uses these methods as comparative policies in a shared low-dimensional, discrete-action environment rather than claiming a new RL algorithm.
+
+\subsection{Research Gap and Project Scope}
+Prior work establishes the relevance of RL to UAV energy management and the importance of battery modelling. The present study focuses on a specific integration question: how do different RL algorithms select among a small set of flight speeds when battery electrical and thermal telemetry and mission progress are included in the observation? The task differs from unrestricted path planning because the waypoint sequence is fixed. It also differs from battery state estimation because the battery model is used to produce simulation feedback for a flight-control policy.
+
+The environment is a finite-horizon, two-dimensional simulation. Its observation omits full waypoint coordinates and the UAV's absolute position, so the observation is a compact control representation and may not fully satisfy the Markov property for all geometric layouts. This state-aliasing limitation is retained and discussed rather than hidden. Likewise, the battery stress state is a cumulative current-stress proxy within one episode; it is not a measured state of health (SoH) estimate or a capacity-fade model.
+
+The study is organized around three practical questions. First, do the learned policies change their speed choices as the battery state and mission progress change, or do they collapse to a constant-speed behaviour? Second, how do the tabular and deep RL methods compare with simple fixed and energy-per-distance policies when they face the same seeded mission scenarios? Third, what trade-off emerges between energy consumed and time to finish a mission when mission completion and battery cutoff are included in the reward? These questions are addressed using common reset seeds and a shared evaluator rather than a separate hand-selected route for each method. The evaluation set includes short, random, and long layouts and intentionally emphasizes low initial SoC, so policies encounter both comfortable and constrained battery conditions.
+
+The comparison uses two baselines with distinct purposes. The fixed 15 m/s policy represents a fast but high-power operating point. The 10 m/s energy-efficient baseline is obtained analytically by minimizing the configured power-per-distance expression over the discrete action set. Neither baseline is presented as a universally optimal controller: the first is time-oriented and the second minimizes a static energy-per-distance criterion. The RL policies are evaluated on whether they can use battery and mission observations to move between the available speeds while retaining reliable mission completion. Because the objective includes both time and energy penalties, the preferred policy can depend on the relative value assigned to those outcomes and on whether a high-power action approaches the voltage cutoff.
+
+The evaluation separates three notions that can otherwise be conflated. An all-scenario completion rate includes scenarios that fail the environment's physical-feasibility screen. A feasible-scenario completion rate isolates failures on scenarios that the screen considers achievable by at least one constant-speed action. Successful-mission energy and duration are then computed only for matched scenarios in which both compared policies completed the feasible mission. This separation makes it possible to discuss whether a policy was unable to finish a mission, whether the mission was flagged as infeasible by the configured screen, and how much energy and time successful missions required. The report therefore emphasizes a transparent simulation comparison rather than a claim of flight-ready battery management.
+
+A further reason for using a common scenario set is that mission difficulty can dominate a policy's average outcome. A route with high total distance and low initial SoC may cause a voltage cutoff even when the speed action itself is reasonable; a short route with a full battery may be completed by every policy. If each controller were evaluated on a different collection of routes, differences in route length and battery initialization would be confounded with differences in policy behaviour. Using identical evaluation seeds reduces this source of variation and makes per-scenario differences meaningful. The three training seeds serve a separate purpose: they expose variability caused by learning initialization and optimization, which is reported separately from scenario-level variation.
+
+The study also distinguishes an analytical benchmark from a learned policy. The energy-efficient baseline minimizes the static power-per-distance expression over the three available speeds, but it cannot respond to low SoC or voltage sag. An RL policy can, in principle, choose a speed based on the battery state and mission distance at each step. This capability is the motivation for the experiment; whether it appears in the learned behaviour is assessed empirically through action proportions across SoC bands and through individual mission replays. The intended contribution is consequently a reproducible, controlled comparison of adaptive speed decisions, not a claim that a compact simulation captures every factor in real UAV flight.
+
+The main contributions are:
+\begin{itemize}
+  \item A Gymnasium-compatible two-dimensional UAV waypoint environment with a direct return-to-home phase and a discrete speed-selection action space.
+  \item Integration of a 6S LiPo electro-thermal battery model containing nonlinear open-circuit voltage, 1-RC polarization, Peukert correction, temperature-dependent capacity, thermal dynamics, and a cumulative stress indicator.
+  \item Implementation and comparison of Tabular Q-learning, DQN, and PPO using the same environment and reward, with fixed-speed and energy-efficient analytical baselines.
+  \item A multi-seed training and common-scenario evaluation protocol with explicit physical-feasibility screening, scenario-level uncertainty estimates, paired comparisons, and Holm correction.
+  \item An interactive Streamlit dashboard for episode replay, trajectory inspection, battery telemetry, and same-seed policy-versus-baseline comparison.
+\end{itemize}
+
+The remainder of the report is organized as follows. Section~\ref{sec:method} describes the environment, MDP, power and battery models, reward, algorithms, and experimental protocol. Section~\ref{sec:results} presents training behaviour, policy comparisons, statistical analysis, and representative dashboard outputs. Section~\ref{sec:conclusion} summarizes the findings, limitations, and future work.
+
+% ---------------------------------------------------------------------
+\section{Methodology}
+\label{sec:method}
+
+\subsection{Simulation Data and Scenario Generation}
+The project does not use an external labelled dataset. Training data are generated online through interaction with the Gymnasium environment. At reset, a seeded scenario generator samples an initial SoC and a four-waypoint layout. The agent then produces actions, and the environment returns transitions and rewards. The saved training logs record episode-level information such as return and completion behaviour; evaluation CSV files record mission-level and step-level metrics.
+
+The arena is a square of $500\,\mathrm{m}\times500\,\mathrm{m}$ with home fixed at $(0,0)$. A mission consists of the legs Home $\rightarrow$ WP1 $\rightarrow$ WP2 $\rightarrow$ WP3 $\rightarrow$ WP4 $\rightarrow$ Home. After WP4 is reached, the active target switches directly to home; the vehicle does not retrace the outbound route. Waypoint motion advances in a straight line toward the active target and snaps to the target when the remaining distance is within the 1 m tolerance or the commanded movement would overshoot it.
+
+The configured scenario mode is ``varied''. Initial SoC is sampled between 0.12 and 1.00. With probability 0.45 it is sampled from the low-SoC interval $[0.12,0.25]$; otherwise it is sampled from $[0.25,1.00]$. Layout mode is selected from short, random, and long. Random layouts use rejection sampling to maintain a minimum waypoint separation of 50 m. Short layouts restrict the waypoint coordinates to a smaller region. Long layouts use a nominal corner-based pattern with coordinate jitter. A known implementation detail is that the nominal long-layout array places WP2 and WP4 near the same nominal corner before jitter; this can create long diagonal legs and is documented as a limitation.
+
+\subsection{Markov Decision Process Formulation}
+The control task is represented as a finite-horizon discounted MDP approximation
+\begin{equation}
+  \mathcal{M}=({\cal S},{\cal A},P,R,\gamma),\qquad \gamma=0.99,
+  \label{eq:mdp}
+\end{equation}
+where ${\cal S}$ is the normalized observation space, ${\cal A}$ is the discrete speed-action set, $P$ is the transition process induced by the UAV and battery models, $R$ is the scalar reward, and $\gamma$ is the discount factor. The return from time $t$ is
+\begin{equation}
+  G_t=\sum_{k=0}^{T-t-1}\gamma^k r_{t+k+1},
+  \label{eq:return}
+\end{equation}
+where $T$ is the finite episode horizon. The infinite-horizon Bellman equations are used below as the standard value-function foundation; the implemented environment itself terminates or truncates within a maximum of 200 steps.
+
+\subsubsection{State and Observation}
+The environment returns a seven-dimensional vector $s_t\in[0,1]^7$. Every coordinate is clipped to the unit interval. The features and normalization are summarized in Table~\ref{tab:state}.
+
+\begin{table*}[!t]
+\centering
+\caption{Observation vector used by the UAV controller.}
+\label{tab:state}
+\small
+\begin{tabularx}{\textwidth}{c l Y}
+\toprule
+Index & Feature & Normalization and interpretation \\
+\midrule
+0 & SoC & $\mathrm{clip}(\SoC_t,0,1)$; remaining charge fraction. \\
+1 & Terminal voltage & $\mathrm{clip}((V_t-18)/(25.2-18),0,1)$; voltage scaled between the 18 V cutoff and the 25.2 V full-charge OCV. \\
+2 & Temperature & $\mathrm{clip}(T_t/80,0,1)$; temperature scaled over the configured 0--80 $^\circ$C observation range. \\
+3 & Current speed & $\mathrm{clip}(v_t/15,0,1)$; includes zero speed at reset and the three commanded speeds. \\
+4 & Remaining waypoints & $N_{\mathrm{rem}}/4$; the value is zero during return-to-home. \\
+5 & Distance to active target & $d_{\mathrm{target}}/707.107$; normalized by the arena diagonal in metres. \\
+6 & Distance to home & $d_{\mathrm{home}}/707.107$; normalized by the same arena diagonal. \\
+\bottomrule
+\end{tabularx}
+\end{table*}
+
+The observation combines battery condition with mission progress. SoC and voltage help identify energy and cutoff risk; temperature provides a thermal-state signal; current speed allows the controller to condition its next decision on the present operating mode; and the waypoint and distance features provide a compact description of mission progress and return distance. This compact representation is convenient for tabular discretization and MLP policies.
+
+There is an important approximation: absolute UAV coordinates and the full list of remaining waypoint coordinates are not present in the seven-dimensional observation. Distances and remaining-waypoint count do not uniquely encode all possible future route geometry. Consequently, two geometrically different situations can map to similar observations. The implementation is treated as an MDP-style benchmark with a compact observation, while exact Markov sufficiency is a limitation and a possible extension.
+
+\subsubsection{Action Space}
+The agent selects one of three discrete speed commands:
+\begin{equation}
+  a_t\in\{0,1,2\},\qquad v(a_t)\in\{5,10,15\}\mps.
+  \label{eq:actions}
+\end{equation}
+With a five-second simulation step, the nominal travel increments are 25, 50, and 75 m, respectively, subject to exact target-arrival handling. A discrete action set keeps the control problem interpretable and permits direct comparison between tabular Q-learning and the two neural policies. The action is a commanded speed; the model does not include acceleration, inertia, or actuator lag.
+
+\subsubsection{Transition Dynamics}
+At each call to $\texttt{step}(a_t)$, the environment validates the action, sets the commanded speed, increments the step and elapsed-time counters, and computes the electrical power demand. The battery is advanced before the navigation state. If the battery raises an infeasible-power or depletion exception, the UAV position is not updated and the episode terminates with failure. Otherwise, the navigator advances the position toward the active target.
+
+Let $\mathbf p_t$ be the current two-dimensional position, $\mathbf g_t$ the active target, $d_t=\|\mathbf g_t-\mathbf p_t\|_2$, and $\Delta t=5$ s. The idealized motion update is
+\begin{equation}
+\mathbf p_{t+1}=\begin{cases}
+\mathbf g_t, & d_t\leq 1\text{ m or }v_t\Delta t\geq d_t,\\[2pt]
+\mathbf p_t+v_t\Delta t\dfrac{\mathbf g_t-\mathbf p_t}{d_t},&\text{otherwise.}
+\end{cases}
+\label{eq:kinematics}
+\end{equation}
+The waypoint index advances after arrival. After the fourth waypoint, the active target becomes home $(0,0)$. Mission success is registered only when home is reached without simultaneous voltage cutoff or battery depletion.
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=0.96\textwidth]{figures/mdp_architecture.png}
+\caption{Agent--environment interaction. The policy selects speed, the UAV and battery models advance the system, and reward and the next observation are returned to the agent.}
+\label{fig:mdp}
+\end{figure*}
+
+\subsubsection{Episode Termination and Feasibility}
+An episode terminates successfully when the UAV reaches home after visiting all four waypoints and the battery has not depleted. Failure termination occurs when terminal voltage reaches or falls below 18 V, SoC reaches zero, an infeasible power request is detected, or a battery-depleted exception is raised. If the agent reaches 200 steps without another terminal condition, the episode is truncated at the maximum horizon. With $\Delta t=5$ s, the maximum simulated duration is 1,000 s.
+
+At reset, the environment also evaluates physical feasibility. For each constant action speed, it estimates the number of steps needed for all five mission legs and simulates battery discharge at that power. An action is infeasible if its step count exceeds the horizon or the battery reaches a cutoff/depletion condition. A scenario is marked feasible if at least one of the three constant-speed actions passes this check. This screening is diagnostic: it does not modify the mission, increase the battery, or remove the scenario from the main evaluation record.
+
+Evaluation seed 1002 has initial SoC 0.166435, a long layout, and planned distance 2817.21 m. It is marked physically infeasible because none of the configured constant speeds can complete the route before the 18 V cutoff. It is preserved in the complete evaluation data and separated from algorithm-caused failures in the summaries.
+
+\subsection{UAV Power and Energy Model}
+The simplified propulsion proxy is
+\begin{equation}
+  P(v)=P_{\mathrm{hover}}+k_v v^2,
+  \qquad P_{\mathrm{hover}}=100\,\mathrm{W},\quad k_v=0.8.
+  \label{eq:power}
+\end{equation}
+The resulting demand is 120 W at 5 m/s, 180 W at 10 m/s, and 280 W at 15 m/s. Energy consumed over one simulation interval is
+\begin{equation}
+  E_{\mathrm{step}}=\frac{P(v)\Delta t}{3600}\quad\mathrm{Wh}.
+  \label{eq:stepenergy}
+\end{equation}
+The energy-per-distance measure used by the analytical baseline is
+\begin{equation}
+  e(v)=\frac{P(v)}{v}=\frac{P_{\mathrm{hover}}}{v}+k_vv.
+  \label{eq:costtransport}
+\end{equation}
+The continuous minimizer is $v^*=\sqrt{P_{\mathrm{hover}}/k_v}\approx11.18$ m/s. Among the available discrete speeds, 10 m/s minimizes $P(v)/v$ at 18.00 J/m. The 5 m/s and 15 m/s values are 24.00 and 18.67 J/m, respectively.
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=0.98\columnwidth]{figures/power_model_curve.png}
+\caption{Configured speed-dependent power demand and energy per travelled distance.}
+\label{fig:power}
+\end{figure}
+
+This power model is intentionally reduced-order. It combines a constant hover/avionics term with a quadratic speed term. It does not represent climb/descent power, wind, rotor inflow, turning transients, payload variation, or a detailed multirotor aerodynamic model. Its purpose is to provide a consistent and transparent energy-demand relation for policy comparison.
+
+\subsection{Electro-Thermal Battery Model}
+The battery layer is implemented independently of the two-dimensional navigation geometry. It accepts electrical power demand and the step duration, then returns voltage, current, SoC, temperature, capacity, and stress telemetry. The configured pack is a 6S LiPo battery with nominal capacity $Q_{\mathrm{nom}}=5$ Ah, initial/ambient temperature 25 $^\circ$C, and terminal-voltage cutoff of 18 V. All five model components described below are enabled in the experiment configuration.
+
+\subsubsection{Open-Circuit Voltage}
+The nonlinear open-circuit voltage is defined as
+\begin{equation}
+  \mathrm{OCV}(z)=N_c\left[a+bz-c\exp(-kz)\right],
+  \label{eq:ocv}
+\end{equation}
+where $z$ is SoC clamped to $[0,1]$, $N_c=6$, $a=3.3$ V, $b=0.9$ V, $c=0.3$ V, and $k=20$. The function gives 18.0 V at zero SoC and approximately 25.2 V at full SoC. It provides a nonlinear voltage source for the electrical model.
+
+\subsubsection{Thevenin Electrical Model}
+The first-order Thevenin model contains an ohmic resistance $R_0=0.03\,\Omega$ and one polarization branch with $R_1=0.015\,\Omega$ and $C_1=2000$ F. The RC time constant is $\tau_{\mathrm{RC}}=R_1C_1=30$ s. Let $V_{1,t}$ denote the polarization voltage. Before the state update, define $V_{\mathrm{eff}}=\mathrm{OCV}(z_t)-V_{1,t}$. The terminal voltage and current satisfy
+\begin{equation}
+  V_t=V_{\mathrm{eff}}-I_tR_0,\qquad V_tI_t=P_t,
+\end{equation}
+which yields the lower-current solution
+\begin{equation}
+  I_t=\frac{V_{\mathrm{eff}}-\sqrt{V_{\mathrm{eff}}^2-4R_0P_t}}{2R_0}.
+  \label{eq:current}
+\end{equation}
+A negative discriminant, non-positive effective voltage, or non-positive terminal voltage produces an infeasible-power exception rather than silent clipping. The RC state is updated using exact zero-order-hold integration:
+\begin{equation}
+  V_{1,t+1}=V_{1,t}e^{-\Delta t/\tau_{\mathrm{RC}}}
+  +I_tR_1\left(1-e^{-\Delta t/\tau_{\mathrm{RC}}}\right).
+  \label{eq:rc}
+\end{equation}
+
+\subsubsection{Peukert Correction and SoC Update}
+The effective discharge current is
+\begin{equation}
+  I_{\mathrm{eff}}=I_t\left(\frac{I_t}{I_{\mathrm{ref}}}\right)^{k_p-1},
+  \qquad k_p=1.15,\quad I_{\mathrm{ref}}=5\,\mathrm{A}.
+  \label{eq:peukert}
+\end{equation}
+The effective capacity is temperature dependent:
+\begin{equation}
+  Q(T)=Q_{\mathrm{nom}}\left[1-\alpha\max(0,T_{\mathrm{ref}}-T)\right],
+  \label{eq:qtemp}
+\end{equation}
+with $\alpha=0.005\,^{\circ}\mathrm C^{-1}$ and $T_{\mathrm{ref}}=20\,^{\circ}\mathrm C$. SoC is updated through coulomb counting:
+\begin{equation}
+  z_{t+1}=\mathrm{clip}\left(z_t-\frac{I_{\mathrm{eff}}\Delta t}{3600Q(T_t)},0,1\right).
+  \label{eq:soc}
+\end{equation}
+The depleted flag is set when the unclipped next SoC reaches or falls below zero. Under the default initial temperature of 25 $^\circ$C, the configured cold-capacity correction does not reduce nominal capacity during the reported missions because the temperature is above the 20 $^\circ$C reference point.
+
+\subsubsection{Thermal Dynamics and Degradation-Stress Proxy}
+The lumped thermal equation is
+\begin{equation}
+  C_{\mathrm{th}}\frac{dT}{dt}=I_t^2R_0-h(T-T_{\mathrm{amb}}),
+  \label{eq:thermalode}
+\end{equation}
+where $C_{\mathrm{th}}=300$ J/$^\circ$C, $h=2$ W/$^\circ$C, and $T_{\mathrm{amb}}=25$ $^\circ$C. Its time constant is 150 s. For constant current over a step, exact zero-order-hold integration gives
+\begin{align}
+  T_\infty&=T_{\mathrm{amb}}+\frac{I_t^2R_0}{h},\\
+  T_{t+1}&=T_\infty+(T_t-T_\infty)e^{-\Delta t/(C_{\mathrm{th}}/h)}.
+  \label{eq:thermal}
+\end{align}
+The cumulative stress indicator is
+\begin{equation}
+  S_{t+1}=S_t+\left(\frac{I_t}{Q_{\mathrm{nom}}}\right)^2\Delta t.
+  \label{eq:stress}
+\end{equation}
+This is a within-episode current-stress proxy. It resets at the beginning of each episode and does not change nominal capacity or internal resistance. It is not an experimentally calibrated SoH percentage and should not be interpreted as measured capacity fade.
+
+The battery model includes a physical power-feasibility limit $P_{\max}=V_{\mathrm{eff}}^2/(4R_0)$ and raises an explicit exception when a requested power exceeds the model's deliverable limit. The 18 V cutoff terminates the UAV episode. The 60 $^\circ$C configured safe-temperature threshold is used for dashboard warning; it is not a hard battery-model termination. A separate 45 $^\circ$C threshold activates a thermal reward penalty. Across the reported evaluation missions, peak temperature remained below 27.37 $^\circ$C, so the thermal penalty was not activated in those runs.
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=0.98\columnwidth]{figures/battery_model_flow.png}
+\caption{Battery-model signal flow from UAV power demand to electrical, charge, thermal, and stress telemetry.}
+\label{fig:batteryflow}
+\end{figure}
+
+\subsection{Reward Function Design}
+The configured reward is the unclipped sum of seven terms:
+\begin{equation}
+  r_t=r_{\mathrm{prog}}+r_{\mathrm{wp}}+r_{\mathrm{goal}}+r_{\mathrm{energy}}+r_{\mathrm{time}}+r_{\mathrm{temp}}+r_{\mathrm{fail}}.
+  \label{eq:reward}
+\end{equation}
+The terms are defined as follows. Progress is measured against the active target before any waypoint switch:
+\begin{equation}
+  r_{\mathrm{prog}}=10\frac{\max(0,d_{\mathrm{before}}-d_{\mathrm{after}})}{\max(d_{\mathrm{arena}},10^{-6})},
+  \label{eq:progressreward}
+\end{equation}
+where $d_{\mathrm{arena}}=\sqrt{500^2+500^2}\approx707.11$ m. Reaching one of the four waypoints adds 10, provided the battery has not depleted. Landing at home after WP4 adds 50, again only if no depletion or cutoff is present. Energy and time penalties are
+\begin{equation}
+  r_{\mathrm{energy}}=-1.5E_{\mathrm{step}},\qquad
+  r_{\mathrm{time}}=-0.05\Delta t.
+  \label{eq:costreward}
+\end{equation}
+The time penalty is therefore -0.25 per five-second step. Temperature penalty and failure penalty are
+\begin{equation}
+  r_{\mathrm{temp}}=-0.5\max(0,T_{t+1}-45),
+  \label{eq:tempreward}
+\end{equation}
+\begin{equation}
+  r_{\mathrm{fail}}=-50\,I_{\mathrm{fail},t},
+  \label{eq:failreward}
+\end{equation}
+Here, $I_{\mathrm{fail},t}=1$ for depletion, voltage cutoff, infeasible power, or horizon failure, and is zero otherwise.
+The configured weights are summarized in Table~\ref{tab:rewardweights}. The YAML configuration loaded during the full experiments is authoritative; some Python dataclass defaults differ from the YAML values. In particular, the active energy and time weights are 1.5 and 0.05, rather than the dataclass defaults of 2.0 and 0.005.
+
+\begin{table}[!t]
+\centering
+\caption{Active reward configuration used in the full experiments.}
+\label{tab:rewardweights}
+\footnotesize
+\begin{tabular}{lc}
+\toprule
+Reward component & Configured value \\
+\midrule
+Progress weight & 10.0 \\
+Waypoint arrival bonus & 10.0 \\
+Home completion bonus & 50.0 \\
+Energy penalty & 1.5 per Wh \\
+Time penalty & 0.05 per second \\
+Temperature penalty & 0.5 per $^\circ$C above 45 $^\circ$C \\
+Failure penalty & 50.0 \\
+Discount factor $\gamma$ & 0.99 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The weights imply a deliberate time--energy trade-off. The combined energy and time cost per travelled metre under a constant speed is approximately 0.0200 reward/m at 5 m/s, 0.0125 reward/m at 10 m/s, and 0.01111 reward/m at 15 m/s. Thus, when battery reserve is sufficient, the scalar reward can favour 15 m/s even though its energy-per-distance is slightly worse than 10 m/s. When a high-power action risks the 18 V cutoff, the loss of the success bonus together with the failure penalty creates a large incentive to slow down. The reward is not clipped or normalized after the terms are added.
+
+No separate reward-weight ablation experiment was performed in the final evaluation. Therefore, the report compares algorithms under one common reward formulation; it does not claim that the chosen weights were proven optimal through a reward-search experiment.
+
+\subsection{Value Functions and Learning Objectives}
+For a state $s$ and action $a$, the action-value function represents the expected discounted return when action $a$ is selected and the subsequent policy is followed. Its Bellman optimality equation is
+\begin{equation}
+  Q^*(s,a)=\mathbb E\left[r_{t+1}+\gamma\max_{a'}Q^*(s_{t+1},a')\mid s_t=s,a_t=a\right].
+  \label{eq:bellman}
+\end{equation}
+The optimal deterministic policy for a value-based method is $\pi^*(s)=\arg\max_a Q^*(s,a)$. In this project, Tabular Q-learning and DQN approximate action values, while PPO learns a policy and a separate value function. The same observation and discrete action interface are used for all three agents.
+
+\subsection{Reinforcement Learning Algorithms}
+\subsubsection{Tabular Q-Learning}
+The seven-dimensional observation is discretized using non-uniform bin edges that place greater resolution near low SoC and voltage-risk regions. The bin counts are $(6,5,4,3,5,5,5)$, producing 45,000 discrete states and a Q-table with 45,000 rows and three action values per row. The non-uniform boundaries include SoC edges at 0.12, 0.18, 0.25, 0.40, and 0.65; voltage-normalization edges at 0.10, 0.22, 0.38, and 0.65; and temperature-normalization edges at 0.30, 0.35, and 0.5625. Other dimensions discretize speed, remaining waypoints, target distance, and home distance.
+
+The tabular update is
+\begin{equation}
+\begin{split}
+Q(s_t,a_t)\leftarrow Q(s_t,a_t)+\alpha\big[&r_{t+1}+\gamma\max_{a'}Q(s_{t+1},a')\\
+&-Q(s_t,a_t)\big].
+\end{split}
+\label{eq:qlearn}
+\end{equation}
+where $\alpha=0.1$ and $\gamma=0.99$. The behaviour policy is $\epsilon$-greedy. Exploration starts at $\epsilon=1.0$, decays multiplicatively by 0.999 per episode, and stops decaying at 0.05. Each checkpoint is trained for 3,500 episodes. The explicit per-episode reset seed is derived from the training seed and episode index.
+
+\subsubsection{Deep Q-Network}
+DQN replaces the tabular action-value array with a neural function approximator. The implementation uses Stable-Baselines3 DQN with a multilayer perceptron. The online network maps seven inputs through two 64-unit ReLU hidden layers to three action values; a target network is used for the bootstrapped target. The total parameter count including the target network is 9,734. A replay buffer stores transitions, and minibatches are sampled to reduce temporal correlation during updates.
+
+The training objective uses a temporal-difference target of the form
+\begin{equation}
+  y_t=r_{t+1}+\gamma\max_{a'}Q_{\theta^-}(s_{t+1},a'),
+\end{equation}
+with the target value network $Q_{\theta^-}$. The network is optimized using a squared TD error over replay samples. Configured parameters are listed in Table~\ref{tab:hyperparams}. DQN uses a replay buffer of 20,000 transitions, batch size 64, 500 learning-start steps, target-network update interval 250, and one gradient step per environment step. It is trained for 80,000 environment timesteps per seed. Its exploration probability decreases linearly from 1.0 to 0.05 over the first 40\% of the budget.
+
+\subsubsection{Proximal Policy Optimization}
+PPO is an actor--critic policy-gradient method. The actor outputs a categorical distribution over the three speed actions, while the critic estimates the state value. Both use separate two-layer 64-unit Tanh networks. The actor's final layer has three outputs; the critic's final layer has one. The combined actor and critic contain 9,604 parameters.
+
+PPO uses a clipped surrogate objective:
+\begin{equation}
+  L^{\mathrm{clip}}(\theta)=\mathbb E_t\left[\min\left(\rho_t(\theta)\hat A_t,
+  \mathrm{clip}(\rho_t(\theta),1-\epsilon,1+\epsilon)\hat A_t\right)\right],
+  \label{eq:ppo}
+\end{equation}
+where $\rho_t(\theta)$ is the new-to-old policy probability ratio, $\hat A_t$ is the estimated advantage, and $\epsilon=0.2$. Generalized advantage estimation uses $\lambda=0.95$. The value-function coefficient is 0.5, the maximum gradient norm is 0.5, and advantage normalization is enabled. PPO is trained for a nominal 80,000 timesteps; with 512-step rollouts, the actual run consumes 80,384 timesteps.
+
+\begin{table*}[!t]
+\centering
+\caption{Principal training settings verified against the saved configuration snapshots.}
+\label{tab:hyperparams}
+\small
+\begin{tabularx}{\textwidth}{lYYY}
+\toprule
+Parameter & Tabular Q-learning & DQN & PPO \\
+\midrule
+Implementation & Custom NumPy table & Stable-Baselines3 DQN & Stable-Baselines3 PPO \\
+Policy representation & 45,000 $\times$ 3 Q-table & MLP: $7\!\to\!64\!\to\!64\!\to\!3$ & Actor/critic MLPs, [64,64] \\
+Activation & -- & ReLU & Tanh \\
+Learning rate & 0.1 & $5\times10^{-4}$ & $3\times10^{-4}$ \\
+Discount factor & 0.99 & 0.99 & 0.99 \\
+Training budget & 3,500 episodes & 80,000 steps & 80,000 requested steps (80,384 actual) \\
+Exploration / entropy & $\epsilon:1.0\to0.05$, decay 0.999 & $\epsilon:1.0\to0.05$, first 32,000 steps & Entropy coefficient 0.02 \\
+Additional settings & Non-uniform bins & Replay 20,000; batch 64; learning starts 500; target update 250 & $n_{steps}=512$; batch 64; 5 epochs; GAE $\lambda=0.95$ \\
+\bottomrule
+\end{tabularx}
+\end{table*}
+
+The algorithms are compared as implemented, not as a perfectly matched compute-budget experiment. Q-learning uses an episode budget and completes approximately 102,158--102,789 environment steps per seed. DQN uses 80,000 steps and PPO uses 80,384 steps. This difference is relevant when interpreting learning curves and computational effort.
+
+\subsection{Rule-Based Baselines}
+Two baselines provide reference behaviours. The fixed-speed policy always selects 15 m/s. It represents an aggressive, time-oriented controller and is expected to finish quickly when battery reserve is adequate, but it is vulnerable to current draw and voltage sag on low-SoC missions. The energy-efficient baseline evaluates $P(v)/v$ over the discrete action set and always selects the minimum. Under the configured power model, it selects 10 m/s. It is an analytical energy-per-distance benchmark; it does not adapt to state changes during the episode.
+
+\subsection{Experimental Protocol, Hardware, and Software}
+Each RL algorithm is trained independently with seeds 0, 1, and 2. Evaluation uses 30 common scenario seeds, 1000 through 1029, for every policy. The baselines each produce 30 episodes; each RL algorithm produces 90 episodes across its three trained checkpoints. In total, 330 policy episodes are evaluated. Evaluation calls use deterministic action selection for all policies. The scenario set contains 13 random, 9 long, and 8 short layouts. Initial SoC ranges from 0.1305 to 0.8672, with 21 of the 30 scenarios below 25\% SoC.
+
+The physically infeasible seed 1002 is retained in the full episode data. It contributes one infeasible failure for each baseline and one per RL checkpoint. Algorithm-caused failures are counted separately on the 29 feasible scenarios. This distinction is important: a policy should not be penalized as though it caused a failure when the reset scenario is infeasible under the configured physical screening procedure.
+
+For the scenario-level summaries, the three RL checkpoints are first averaged within each evaluation seed. Means, sample standard deviations, and 95\% Student-$t$ confidence intervals are then computed over the 30 scenario clusters. Variation across the three training checkpoints is reported separately. Paired policy differences use the common evaluation seeds. A Shapiro--Wilk check guides the choice between paired $t$-tests and Wilcoxon signed-rank tests. For Wilcoxon comparisons, the reported location estimate is the Hodges--Lehmann pseudomedian with a Walsh-average confidence interval. Mission-completion outcomes use an exact scenario-clustered paired sign-flip permutation test to preserve the fractional success outcomes across three RL checkpoints; a scenario-cluster bootstrap provides confidence intervals. Holm--Bonferroni correction is applied to the six RL-versus-baseline comparisons within each metric family. These tests are exploratory and conditional on the three trained checkpoints.
+
+The development machine used Windows 10, an AMD Ryzen 7 5800HS processor with 8 physical and 16 logical cores, and 15.40 GiB RAM. An NVIDIA GeForce RTX 2050 was present, but the installed PyTorch build was CPU-only (PyTorch 2.11.0+cpu); saved DQN and PPO checkpoints confirm CPU execution. The principal software versions were Python 3.11.9, Stable-Baselines3 2.9.2, Gymnasium 1.4.0, NumPy 2.1.1, Pandas 3.0.6, SciPy 1.17.1, Matplotlib 3.11.2, Streamlit 1.67.0, PyYAML 6.0.3, and Pytest 8.3.3.
+
+% ---------------------------------------------------------------------
+\section{Results}
+\label{sec:results}
+
+\subsection{Training Behaviour and Learning Curves}
+Fig.~\ref{fig:training} presents the aggregate 100-episode moving-average return across the three training seeds for each RL algorithm, with a shaded one-standard-deviation region. The curves show that all three methods learn policies producing positive returns, but their late-training behaviour is not uniformly stable. Because the scenario generator samples new SoC values and waypoint layouts, reward variance remains high even after exploration decreases. The figure therefore should be interpreted as a training trend rather than proof of asymptotic convergence.
+
+For Q-learning, the rolling 100-episode mean begins near 83.7--83.8, dips to approximately 77.0--78.3 during the middle of training, and rises as $\epsilon$ approaches its 0.05 floor near episode 3,000. The final rolling-100 return is 86.57--86.63 across the three seeds, and the mean of the last ten episodes is approximately 90.62--90.97. The similarity across seeds is also reflected in the small reward seed standard deviation of 0.141 in the evaluation summary.
+
+DQN's first-100-episode means range from 80.36 to 83.86, and its last-100 means range from 84.72 to 85.69. However, evaluation reveals inter-seed behaviour differences: seed 0 over-selects high speed and fails on two feasible low-SoC scenarios, while seed 2 learns a conservative policy with a mean duration of about 215.8 s. PPO's first-100 means range from 80.17 to 83.91, while its last-100 means range from 77.60 to 85.05. PPO seed 0 regresses late in training, and seed 1 behaves similarly to the fixed 15 m/s controller during evaluation. Seed 2 performs better than the other PPO checkpoints.
+
+The plot truncates each algorithm to the shortest episode history among its three seeds: 3,500 episodes for Q-learning, 2,208 for DQN, and 2,893 for PPO. This is a common-episode alignment choice, not evidence that DQN or PPO received fewer training timesteps. DQN and PPO were trained with fixed 80,000-step budgets, whereas Q-learning used 3,500 episodes and completed approximately 102,000 steps. No claim of full convergence is made.
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=0.93\textwidth]{figures/training_curves.png}
+\caption{Aggregate training reward curves. Lines show the 100-episode moving average and shaded bands show one standard deviation across three training seeds. Curves are truncated to the common available episode range within each algorithm.}
+\label{fig:training}
+\end{figure*}
+
+\subsection{Overall Policy Comparison}
+Table~\ref{tab:overall} summarizes the 30-scenario baseline results and the 90-episode results for each RL algorithm. ``All-scenario completion'' includes the physically infeasible seed, while feasible completion is computed over the 29 scenarios that pass the feasibility screen. Fixed speed completes 90.00\% of all scenarios and 93.10\% of feasible scenarios. The energy-efficient baseline completes 96.67\% overall and all 29 feasible scenarios. Q-learning matches that result: 96.67\% overall and 100\% over feasible scenarios. DQN and PPO achieve feasible completion rates of 97.70\% and 96.55\%, respectively.
+
+Q-learning has the highest mean episode reward (89.36) and the shortest mean flight duration among the RL policies (139.94 s). It consumes 9.748 Wh on the all-episode metric, compared with 9.275 Wh for the energy-efficient baseline. DQN and PPO consume 9.808 and 9.894 Wh, respectively. The fixed-speed policy has the shortest mean duration (125.83 s) but the lowest completion rate. These averages illustrate that lower duration, lower energy, and mission reliability are competing measures rather than a single objective.
+
+\begin{table*}[!t]
+\centering
+\caption{Overall comparison across all 30 evaluation scenarios. RL statistics aggregate three checkpoints per scenario.}
+\label{tab:overall}
+\footnotesize
+\begin{tabularx}{\textwidth}{lrrrrrr}
+\toprule
+Policy & All completion & Feasible completion & Algorithm failures & Energy (Wh) & Duration (s) & Mean reward \\
+\midrule
+Fixed speed (15 m/s) & 90.00\% & 93.10\% & 2 & 9.787 & 125.83 & 82.94 \\
+Energy-efficient (10 m/s) & 96.67\% & 100.00\% & 0 & 9.275 & 185.50 & 87.90 \\
+Tabular Q-learning & 96.67\% & 100.00\% & 0 & 9.748 & 139.94 & \textbf{89.36} \\
+DQN & 94.44\% & 97.70\% & 2 & 9.808 & 164.67 & 85.73 \\
+PPO & 93.33\% & 96.55\% & 3 & 9.894 & 145.67 & 85.26 \\
+\bottomrule
+\end{tabularx}
+\vspace{1mm}
+\parbox{0.98\textwidth}{\footnotesize Note: All-scenario completion counts the one physically infeasible scenario for each trained checkpoint. Algorithm failures are failures among feasible scenarios; infeasible failures are reported separately. Mean episode reward and energy include unsuccessful episodes.}
+\end{table*}
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=0.94\textwidth]{figures/algorithm_comparison.png}
+\caption{RL and baseline comparison. Completion is shown for all scenarios and for the 29 physically feasible scenarios; the other panels summarize energy, duration, and episode reward with scenario-level confidence intervals.}
+\label{fig:algcompare}
+\end{figure*}
+
+\subsection{Successful Feasible Mission Outcomes}
+Failed episodes can consume less energy simply because they stop before the full route is completed. For this reason, Table~\ref{tab:successful} reports energy and duration only for successful missions on physically feasible scenarios. The baseline denominators are 29 feasible scenarios. For RL policies, there are 87 feasible evaluation runs because each of three checkpoints is tested on the same 29 scenarios; these are not 87 independent scenarios.
+
+Q-learning succeeds on all 87 feasible checkpoint-scenario runs. Its mean successful-mission energy is 9.621 Wh and mean duration is 137.64 s. The energy-efficient baseline succeeds on all 29 feasible scenarios with 9.112 Wh and 182.24 s. Thus, Q-learning saves approximately 44.6 s per successful mission on this evaluation set but uses approximately 0.509 Wh more energy. This is the central energy--duration trade-off observed in the project. DQN and PPO are also faster than the energy-efficient baseline on successful missions, but their energy use is higher and their feasible completion rates are lower than Q-learning's.
+
+\begin{table*}[!t]
+\centering
+\caption{Metrics computed only over successful, physically feasible missions.}
+\label{tab:successful}
+\footnotesize
+\begin{tabularx}{\textwidth}{lrrrcc}
+\toprule
+Policy & Successful runs / feasible runs & Unique scenarios & Energy mean $\pm$ SD (Wh) & Duration mean $\pm$ SD (s) & Final SoC mean \\
+\midrule
+Fixed speed & 27/29 & 27 & $9.261\pm4.134$ & $119.07\pm53.15$ & 0.2220 \\
+Energy-efficient & 29/29 & 29 & $9.112\pm4.142$ & $182.24\pm82.85$ & 0.2217 \\
+Tabular Q-learning & 87/87 & 29 & $9.621\pm4.267$ & $137.64\pm58.37$ & 0.2097 \\
+DQN & 85/87 & 29 & $9.670\pm4.526$ & $164.34\pm87.57$ & 0.2122 \\
+PPO & 84/87 & 29 & $9.779\pm4.287$ & $145.14\pm59.32$ & 0.2083 \\
+\bottomrule
+\end{tabularx}
+\vspace{1mm}
+\parbox{0.98\textwidth}{\footnotesize Standard deviations are across the scenario-level aggregates. For the RL rows, each scenario is first averaged across the three checkpoints.}
+\end{table*}
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=0.93\textwidth]{figures/successful_mission_comparison.png}
+\caption{Successful-mission energy and flight duration. Failed and physically infeasible episodes are excluded; sample counts distinguish repeated RL checkpoint runs from unique scenarios.}
+\label{fig:successful}
+\end{figure*}
+
+\subsection{Paired Statistical Comparisons}
+All policies were evaluated on the same scenario seeds, enabling paired comparisons. For continuous metrics, the analysis used paired $t$-tests when the paired differences were reasonably consistent with normality and Wilcoxon signed-rank tests otherwise. The latter are reported with a Hodges--Lehmann location estimate and a Walsh-average confidence interval. The paired energy and duration comparisons use matched scenarios in which both policies successfully completed the physically feasible mission: 27 pairs against fixed speed and 29 against the energy-efficient baseline. Holm correction was applied within each family of six RL-versus-baseline comparisons.
+
+For episode reward, Q-learning versus the energy-efficient baseline has a mean paired difference of +1.462, with a 95\% interval of [+1.026, +1.898] and Holm-adjusted $p=9.30\times10^{-7}$. This difference is statistically significant in the exploratory paired analysis. Against fixed speed, the arithmetic mean difference is +6.416, but the Hodges--Lehmann shift is -0.368 with interval [-0.563, -0.076] and Holm-adjusted $p=0.0470$. These are not contradictory estimands: on most typical successful scenarios, fixed speed has a slightly higher reward, while Q-learning avoids two large fixed-speed failures on seeds 1006 and 1014. Those rare large gains pull the arithmetic mean upward. Therefore, the positive arithmetic mean must not be interpreted as a uniformly higher typical reward on every scenario.
+
+For successful-mission energy, Q-learning consumes significantly more energy than the energy-efficient baseline: +0.509 Wh, 95\% interval [+0.420, +0.598], Holm-adjusted $p=1.20\times10^{-11}$. Its difference from fixed speed is -0.076 Wh, but this does not remain significant after Holm correction ($p_{\mathrm{Holm}}=0.0784$). For successful-mission duration, Q-learning is significantly faster than the energy-efficient baseline (Hodges--Lehmann shift -43.33 s, interval [-54.17, -32.50], Holm-adjusted $p=1.27\times10^{-5}$), while it is significantly slower than fixed speed (+10.00 s, interval [+8.33, +14.17], Holm-adjusted $p=1.59\times10^{-5}$).
+
+\begin{table*}[!t]
+\centering
+\caption{Paired reward comparisons. Differences are RL minus baseline; HL denotes the Hodges--Lehmann pseudomedian.}
+\label{tab:rewardtests}
+\footnotesize
+\begin{tabularx}{\textwidth}{l l r Y r}
+\toprule
+Comparison & Test & $N$ & Primary estimate and 95\% CI & Holm $p$ \\
+\midrule
+Q-learning vs. fixed speed & Wilcoxon & 30 & HL $=-0.368$ [$-0.563,-0.076$]; raw mean $=+6.416$ & 0.0470 \\
+Q-learning vs. energy-efficient & Paired $t$ & 30 & Mean $=+1.462$ [$+1.026,+1.898$] & $9.30\times10^{-7}$ \\
+DQN vs. fixed speed & Wilcoxon & 30 & HL $=-1.111$ [$-1.910,-0.347$]; raw mean $=+2.786$ & 0.0138 \\
+DQN vs. energy-efficient & Wilcoxon & 30 & HL $=+0.229$ [$-0.208,+0.535$]; raw mean $=-2.167$ & 0.2828 \\
+PPO vs. fixed speed & Wilcoxon & 30 & HL $=-0.937$ [$-1.201,-0.569$]; raw mean $=+2.318$ & 0.0138 \\
+PPO vs. energy-efficient & Wilcoxon & 30 & HL $=+0.375$ [$-0.139,+1.118$]; raw mean $=-2.635$ & 0.2828 \\
+\bottomrule
+\end{tabularx}
+\end{table*}
+
+\begin{table*}[!t]
+\centering
+\caption{Matched successful-mission energy comparisons. Positive values indicate more energy used by the RL policy.}
+\label{tab:energytests}
+\footnotesize
+\begin{tabularx}{\textwidth}{l l r Y r}
+\toprule
+Comparison & Test & $n$ & Primary estimate and 95\% CI (Wh) & Holm $p$ \\
+\midrule
+Q-learning vs. fixed speed & Paired $t$ & 27 & Mean $=-0.076$ [$-0.148,-0.004$] & 0.0784 \\
+Q-learning vs. energy-efficient & Paired $t$ & 29 & Mean $=+0.509$ [$+0.420,+0.598$] & $1.20\times10^{-11}$ \\
+DQN vs. fixed speed & Paired $t$ & 27 & Mean $=-0.028$ [$-0.157,+0.101$] & 0.6616 \\
+DQN vs. energy-efficient & Wilcoxon & 29 & HL $=+0.484$ [$+0.301,+0.764$] & $1.02\times10^{-5}$ \\
+PPO vs. fixed speed & Paired $t$ & 27 & Mean $=+0.088$ [$+0.055,+0.120$] & $2.57\times10^{-5}$ \\
+PPO vs. energy-efficient & Paired $t$ & 29 & Mean $=+0.667$ [$+0.568,+0.765$] & $2.51\times10^{-13}$ \\
+\bottomrule
+\end{tabularx}
+\end{table*}
+
+\begin{table*}[!t]
+\centering
+\caption{Matched successful-mission duration comparisons. Positive values indicate that the RL policy takes longer.}
+\label{tab:durationtests}
+\footnotesize
+\begin{tabularx}{\textwidth}{l l r Y r}
+\toprule
+Comparison & Test & $n$ & Primary estimate and 95\% CI (s) & Holm $p$ \\
+\midrule
+Q-learning vs. fixed speed & Wilcoxon & 27 & HL $=+10.00$ [$+8.33,+14.17$] & $1.59\times10^{-5}$ \\
+Q-learning vs. energy-efficient & Wilcoxon & 29 & HL $=-43.33$ [$-54.17,-32.50$] & $1.27\times10^{-5}$ \\
+DQN vs. fixed speed & Wilcoxon & 27 & HL $=+32.50$ [$+21.67,+41.67$] & $1.65\times10^{-5}$ \\
+DQN vs. energy-efficient & Wilcoxon & 29 & HL $=-20.83$ [$-25.83,-15.00$] & 0.000561 \\
+PPO vs. fixed speed & Paired $t$ & 27 & Mean $=+18.58$ [$+14.79,+22.38$] & $1.11\times10^{-9}$ \\
+PPO vs. energy-efficient & Wilcoxon & 29 & HL $=-33.33$ [$-48.33,-23.33$] & $1.27\times10^{-5}$ \\
+\bottomrule
+\end{tabularx}
+\end{table*}
+
+For mission completion, a scenario-clustered sign-flip permutation test was used rather than thresholding the three fractional RL outcomes to a single binary outcome. The test preserves all three model outcomes within each scenario. None of the six completion comparisons is statistically significant after Holm correction; all adjusted values are 1.0000. This reflects limited power: only one or two scenarios contribute non-zero paired differences in several comparisons. The analysis is exploratory, uses 30 scenario clusters, and is conditional on the three trained checkpoints; it does not establish generalization across arbitrary new training seeds.
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=0.98\textwidth]{figures/paired_policy_comparison.png}
+\caption{Paired policy comparisons with test-compatible estimates and confidence intervals. Positive or negative directions are defined by the panel axis labels. Open squares indicate raw arithmetic mean differences for skewed comparisons.}
+\label{fig:paired}
+\end{figure*}
+
+\subsection{State-Dependent Speed Behaviour}
+The behaviour analysis indicates that all three RL policies use more than one speed and alter their action distribution across SoC ranges. Q-learning selects 5, 10, and 15 m/s on 5.0\%, 21.2\%, and 73.8\% of steps overall. Its mean speed increases from 13.11 m/s below 25\% SoC to 13.83 m/s in the 25--50\% band and 14.31 m/s at or above 50\% SoC. DQN is more conservative, with an overall mean speed of 11.38 m/s and 5 m/s selected on 27.8\% of high-SoC steps, driven mainly by the conservative seed-2 checkpoint. PPO selects 15 m/s on 74.4\% of steps overall and increases its mean speed from 12.29 m/s at low SoC to 14.59 m/s at high SoC.
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=0.96\textwidth]{figures/speed_proportions_vs_soc.png}
+\caption{Proportion of 5, 10, and 15 m/s actions across six SoC bands. Sample counts are shown above each band; baselines remain constant by design.}
+\label{fig:socproportions}
+\end{figure*}
+
+The distribution suggests state-dependent throttling, but the mean action profiles should not be overinterpreted as a fully learned battery-optimal controller. Q-learning still selects 15 m/s for 68.9\% of low-SoC steps. PPO selects 15 m/s on 67.1\% of low-SoC steps. DQN is more likely to reduce speed at low SoC, but its three checkpoints differ noticeably. These results show adaptation in the action distribution, not guaranteed avoidance of every cutoff event.
+
+\subsection{Representative Mission and Dashboard}
+Fig.~\ref{fig:speeddistance} shows speed against cumulative mission distance for evaluation seed 1000. The common route is predetermined; the policies differ in speed choices rather than route geometry. In this representative episode, DQN selects 15 m/s throughout, matching fixed speed. Q-learning uses occasional 10 m/s intervals, while PPO begins at 15 m/s and reduces speed near the home-return phase. The energy-efficient baseline remains at 10 m/s. This is a single scenario and seed-0 checkpoints, not a population-level summary.
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=0.79\textwidth]{figures/speed_vs_distance_seed1000.png}
+\caption{Representative speed profile over cumulative mission distance for evaluation seed 1000 and seed-0 RL checkpoints. All policies follow the same waypoint route.}
+\label{fig:speeddistance}
+\end{figure*}
+
+The Streamlit dashboard loads the selected policy checkpoint and allows the user to choose an evaluation seed, execute an episode, replay the trajectory by timestep, inspect battery telemetry, and compare the selected policy with a baseline on the same seed. The telemetry panel displays SoC, terminal voltage, discharge current, temperature, cumulative energy, and the cumulative stress indicator. The comparison panel displays completion, waypoint count, energy, duration, final SoC, and the energy/duration difference. The stress value is an episode-level proxy, not a measured SoH. The dashboard is a simulation interface and does not connect to or control a physical UAV.
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=0.85\textwidth]{figures/tabular_q_learning_battery_telemetry_seed1000.png}
+\caption{Representative Q-learning battery telemetry for evaluation seed 1000, including SoC, terminal voltage, discharge current, and battery temperature traces.}
+\label{fig:telemetry}
+\end{figure*}
+
+\subsection{Interpretation and Selection of the Best-Performing RL Policy}
+Q-learning is selected as the strongest overall RL policy in this experiment because it combines 100\% feasible completion across the evaluated checkpoint-scenario runs, the highest mean reward, the smallest training-seed variation, and lower mean duration than DQN and PPO. It also preserves the energy-efficient baseline's observed feasible completion rate while reducing successful-mission duration by approximately 44.6 s. Its successful-mission energy use is nevertheless about 0.509 Wh higher than the baseline, and this increase is statistically significant. The best-policy conclusion is therefore a multi-objective interpretation, not a claim that Q-learning dominates every metric.
+
+Compared with fixed speed, Q-learning has similar energy on matched successful missions after multiple-comparison correction, is slower on those successful missions, and has a different reward distribution. It avoids two fixed-speed failures on feasible low-SoC scenarios, which is operationally important even though the completion-rate test lacks power to establish a statistically significant difference. The energy-efficient policy remains the lowest-energy and highest-reliability conventional baseline. Q-learning offers a faster alternative with a reward advantage relative to that baseline.
+
+The computational representations also differ. Tabular Q-learning stores 135,000 action values and is updated using a simple scalar temporal-difference rule. DQN and PPO use neural networks and minibatch optimization, with 9,734 and 9,604 parameters respectively (including DQN's target network). Q-learning's training duration was approximately 29--30 s per seed on the reported CPU environment, versus roughly 156--172 s for DQN and 66--73 s for PPO. These wall-clock times are implementation- and hardware-specific and are not hardware-independent complexity measurements. Q-learning's lower observed seed variation is an empirical result over only three seeds, not proof of universal stability.
+
+% ---------------------------------------------------------------------
+\section{Conclusion}
+\label{sec:conclusion}
+
+This project developed a simulated UAV battery-management benchmark in which a reinforcement learning policy chooses flight speed while a waypoint mission and an electro-thermal battery model evolve together. The environment uses a seven-dimensional normalized observation and three discrete speed actions. Tabular Q-learning, DQN, and PPO were trained with three random seeds and evaluated on 30 common scenarios against a fixed 15 m/s controller and a 10 m/s energy-per-distance baseline.
+
+Among the evaluated RL policies, Tabular Q-learning produced the strongest overall balance. It completed all 87 feasible checkpoint-scenario runs, achieved the highest mean episode reward (89.36), and had substantially lower observed training-seed variation than DQN and PPO. On successful feasible missions, Q-learning averaged 9.621 Wh and 137.64 s. The energy-efficient baseline averaged 9.112 Wh and 182.24 s. The paired analysis found Q-learning significantly faster and higher in reward than the energy-efficient baseline, while also using significantly more energy. No statistically significant mission-completion difference was established. Accordingly, the main outcome is a faster energy--time trade-off in this simulation rather than universal energy savings.
+
+\subsection{Limitations and Future Work}
+The results are subject to several limitations. First, the evaluation contains 30 scenario clusters and three trained checkpoints per RL algorithm. Inference is conditional on those checkpoints and should be considered exploratory. More independent training seeds and a larger evaluation set are needed to estimate broader generalization and rare failure probabilities. Second, the seven-dimensional observation does not include full UAV coordinates or remaining waypoint coordinates, which can make the observation non-Markov for different route geometries. A future state representation should include geometry sufficient to distinguish the remaining route.
+
+Third, the environment uses two-dimensional point-mass kinematics with instantaneous speed changes. It does not model acceleration, turning constraints, wind, obstacle avoidance, three-dimensional altitude changes, or a detailed rotorcraft propulsion system. Fourth, the power model is a simplified quadratic proxy rather than an experimentally calibrated aerodynamic model. Fifth, the battery parameters are illustrative configured values; no cell-level calibration or hardware validation is claimed. Thermal excitation was small in the evaluated episodes: peak temperature did not exceed 27.37 $^\circ$C, below both the 45 $^\circ$C reward threshold and the 60 $^\circ$C dashboard warning threshold. Thus, the thermal penalty did not materially shape the trained policies.
+
+The cumulative stress indicator resets each episode and does not feed back into capacity or resistance. Future work should couple degradation across multiple flights and calibrate the electrical and thermal model against measured battery data. The long-layout waypoint generator should also be corrected so its fourth nominal waypoint uses the intended distinct corner. DQN and PPO could be evaluated with longer budgets, systematic hyperparameter search, safety shielding, and at least ten independent training seeds. Finally, future experiments should include reward ablations, additional baselines, and a higher-fidelity 3D UAV model before any claim of real-world endurance improvement.
+
+\subsection{Author Contributions}
+The following contribution statements reflect the planned simplified-project workflow and should be reviewed by the team before final submission:
+\begin{itemize}
+  \item \textbf{Yash Raj Ravi:} Retention, implementation, and validation of the electro-thermal battery model; PPO training; battery-state analysis and results interpretation.
+  \item \textbf{Deva Manikanta:} MDP specification and reward formulation; Tabular Q-learning; implementation of fixed-speed and energy-efficient baselines; common evaluation logic and algorithm formulation.
+  \item \textbf{Ujjwal Sharma:} Two-dimensional waypoint environment and UAV power model; environment integration and testing; DQN training; trajectory visualization and simulation demonstration.
+  \item \textbf{Nikita Saini:} Report coordination and LaTeX template management; literature review and citations; plot/table organization; report integration and compilation.
+  \item \textbf{Laxmi Maheshwari:} Repository and project-setup documentation; dependency and experiment-record organization; reproducibility checklist; limitations, conclusion, README, and final proofreading.
+\end{itemize}
+
+\bibliographystyle{ieeetr}
+\bibliography{ref}
+
+\section*{Appendix}
+\subsection*{A. Reproducibility and Execution}
+The primary experiment pipeline is organized as follows:
+\begin{enumerate}
+  \item Run automated checks using \texttt{python -m pytest -v}.
+  \item Train all three RL algorithms with seeds 0, 1, and 2 using \texttt{python scripts/run\_all\_experiments.py}.
+  \item Evaluate the saved policies and the two baselines on evaluation seeds 1000--1029 using \texttt{python scripts/evaluate\_all.py}.
+  \item Regenerate CSV summaries and publication figures using \texttt{python scripts/generate\_results.py}.
+  \item Launch the interactive dashboard using \texttt{streamlit run app/app.py}.
+\end{enumerate}
+The audited test suite contained 34 passing unit and integration checks. The result-generation pipeline used the saved full-training checkpoints, not the smoke-test checkpoints. The reported full runs used YAML-loaded configuration values rather than Python dataclass defaults; saved configuration snapshots and checkpoints were inspected to verify hyperparameters, network architecture, and CPU execution. The full implementation is organized under \texttt{src/uav\_battery\_rl/}, with the interactive application under \texttt{app/} and training/evaluation entry points under \texttt{scripts/}.
+
+\subsection*{B. Representative Q-Learning Update}
+A representative tabular update used by the Q-learning agent is shown in Listing~\ref{lst:qupdate}. The project implementation additionally performs observation discretization, epsilon-greedy action selection, seeded episode resets, logging, and checkpoint persistence.
+
+\begin{lstlisting}[language=Python,caption={Representative tabular Q-learning temporal-difference update.},label={lst:qupdate}]
+def update_q(q_table, state, action, reward, next_state,
+             learning_rate=0.1, discount=0.99):
+    target = reward + discount * q_table[next_state].max()
+    td_error = target - q_table[state, action]
+    q_table[state, action] += learning_rate * td_error
+\end{lstlisting}
+
+\end{document}
